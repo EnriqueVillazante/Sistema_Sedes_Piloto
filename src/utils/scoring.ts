@@ -10,16 +10,23 @@ export const calculateScores = (data: any) => {
   // Calcular Sección 1
   const puntaje_sec_1 = sumValues(data.seccion_1_respuestas);
 
-  // Calcular Sección 2 (4 preguntas de conformación y 4 de sesiona)
-  // Nota: Los campos de texto de liderazgo no suman puntos.
-  const sec2Responses = { ...data.seccion_2_respuestas };
-  // Eliminamos los campos de texto para que no interfieran si alguien escribe un número
-  delete sec2Responses.residuos_liderazgo;
-  delete sec2Responses.bioseguridad_liderazgo;
-  delete sec2Responses.iaas_liderazgo;
-  delete sec2Responses.cai_liderazgo;
-  
-  const puntaje_sec_2 = sumValues(sec2Responses);
+  // Calcular Sección 2: sumar explícitamente las 8 claves numéricas puntuables
+  // (excluye textos de *_liderazgo y arreglos de URLs de *_comprobantes)
+  const sec2 = data.seccion_2_respuestas || {};
+  const clavesSeccion2 = [
+    'residuos_conformado',
+    'residuos_sesiona',
+    'bioseguridad_conformado',
+    'bioseguridad_sesiona',
+    'iaas_conformado',
+    'iaas_sesiona',
+    'cai_conformado',
+    'cai_sesiona',
+  ];
+  const puntaje_sec_2 = clavesSeccion2.reduce((sum, clave) => {
+    const num = parseInt(sec2[clave], 10);
+    return sum + (isNaN(num) ? 0 : num);
+  }, 0);
 
   // Calcular Sección 3 (Dividida por subcomités)
   let puntaje_sec_3_residuos = 0;

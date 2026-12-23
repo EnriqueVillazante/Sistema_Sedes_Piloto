@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
+import { esAdministrador, obtenerOInicializarPerfil } from '../../lib/authProfile';
 import {
   LogOut, Activity, Building, ShieldCheck, MapPin, Calendar, Clock, Landmark,
   Download, FilePlus, Bell, X, Newspaper, Eye, ExternalLink,
-  FileText, Sparkles
+  FileText, Sparkles, Mail, Phone
 } from 'lucide-react';
 import { generatePDF } from '../../utils/pdfGenerator';
 import { generatePlanMejoraPDF } from '../../utils/pdfPlanMejoraGenerator';
@@ -235,14 +236,9 @@ export default function Dashboard() {
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) return;
 
-        const { data, error } = await supabase
-          .from('usuarios')
-          .select('*')
-          .eq('id', user.id)
-          .single();
-
-        if (error) throw error;
-        setProfile(data);
+        const { perfil, error: perfilError } = await obtenerOInicializarPerfil(user);
+        if (perfilError) throw new Error(perfilError);
+        setProfile(perfil);
 
         // Fetch user evaluations with plan mejora relation
         const { data: userEvals, error: evalsError } = await supabase
@@ -404,6 +400,11 @@ export default function Dashboard() {
   const latestFinalizedEval = evaluaciones.find(e => e.estado === 'FINALIZADO');
   const hasPlanMejora = Boolean(latestFinalizedEval && latestFinalizedEval.planes_mejora && latestFinalizedEval.planes_mejora.length > 0);
   const showPlanMejoraAction = Boolean(latestFinalizedEval && !hasPlanMejora);
+
+  // Salvaguarda adicional: si un administrador accede al dashboard de evaluado, redirigir a /admin
+  if (!loading && profile && esAdministrador(profile.rol)) {
+    return <Navigate to="/admin" replace />;
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 font-sans relative overflow-hidden">
@@ -578,7 +579,7 @@ export default function Dashboard() {
               <span className="text-sm capitalize">{currentDate}</span>
             </div>
             <h2 className="text-4xl font-extrabold tracking-tight text-slate-800 uppercase">
-              {loading ? 'Cargando perfil...' : `Hola, ${profile?.nombre_completo.split(' ')[0]}`}
+              {loading ? 'Cargando perfil...' : `Hola, ${(profile?.nombre_completo || 'Usuario').trim().split(' ')[0]}`}
             </h2>
             <p className="text-slate-500 mt-2 font-medium max-w-xl">
               Bienvenido a tu panel de control. Desde aquí puedes gestionar tu información institucional y acceder a tus módulos asignados.
@@ -621,10 +622,17 @@ export default function Dashboard() {
 
               <div className="border-t border-slate-100 bg-slate-50 px-6 py-4 flex justify-between items-center">
                 <span className="text-xs text-slate-400 font-bold uppercase tracking-wider">Estado de Cuenta</span>
-                <span className="flex items-center text-xs font-bold text-emerald-600 bg-emerald-100 px-3 py-1 rounded-full">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 mr-2 animate-pulse"></span>
-                  Activo
-                </span>
+                {profile?.estado !== false ? (
+                  <span className="flex items-center text-xs font-bold text-emerald-600 bg-emerald-100 px-3 py-1 rounded-full">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 mr-2 animate-pulse"></span>
+                    Activo
+                  </span>
+                ) : (
+                  <span className="flex items-center text-xs font-bold text-rose-600 bg-rose-100 px-3 py-1 rounded-full">
+                    <span className="w-2 h-2 rounded-full bg-rose-500 mr-2"></span>
+                    Inactivo
+                  </span>
+                )}
               </div>
             </div>
 
@@ -701,6 +709,26 @@ export default function Dashboard() {
                         <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Sector</p>
                       </div>
                       <p className="font-semibold text-slate-800 text-lg pl-12 uppercase">{profile.sector || 'No registrado'}</p>
+                    </div>
+
+                    <div className="group">
+                      <div className="flex items-center mb-2">
+                        <div className="p-2 bg-teal-50 rounded-lg text-teal-600 mr-3 group-hover:bg-teal-500 group-hover:text-white transition-colors">
+                          <Mail className="h-5 w-5" />
+                        </div>
+                        <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Correo Electrónico</p>
+                      </div>
+                      <p className="font-semibold text-slate-800 text-base pl-12 break-all">{profile.email || 'No registrado'}</p>
+                    </div>
+
+                    <div className="group">
+                      <div className="flex items-center mb-2">
+                        <div className="p-2 bg-teal-50 rounded-lg text-teal-600 mr-3 group-hover:bg-teal-500 group-hover:text-white transition-colors">
+                          <Phone className="h-5 w-5" />
+                        </div>
+                        <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Celular</p>
+                      </div>
+                      <p className="font-semibold text-slate-800 text-lg pl-12">{profile.celular || 'No registrado'}</p>
                     </div>
 
                   </div>

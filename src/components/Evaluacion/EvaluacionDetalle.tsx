@@ -320,7 +320,7 @@ export default function EvaluacionDetalle() {
                     {ev.nivel_semaforo}
                   </h3>
                   <span className="text-xs font-bold text-slate-600 mt-1">
-                    {percentage >= 80 ? '80% - 100%' : percentage >= 60 ? '60% - 79%' : 'Menos de 60%'}
+                    {percentage >= 86 ? '86% - 100%' : percentage >= 60 ? '60% - 85%' : 'Menos de 60%'}
                   </span>
                 </div>
 

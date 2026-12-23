@@ -4,18 +4,22 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
+import { NIVELES_ATENCION } from '../../lib/authProfile';
 import { toast } from 'sonner';
 import { Mail, Lock, User, Phone, Briefcase, Building, MapPin, Activity, Landmark } from 'lucide-react';
 
 const registerSchema = z.object({
-  email: z.string().email({ message: 'Correo electrónico inválido' }),
-  password: z.string().min(6, { message: 'Mínimo 6 caracteres' }),
-  nombre_completo: z.string().min(3, { message: 'Requerido' }),
-  celular: z.string().min(7, { message: 'Requerido' }),
-  cargo: z.string().min(2, { message: 'Requerido' }),
-  establecimiento_salud: z.string().min(2, { message: 'Requerido' }),
-  red_salud: z.string().min(2, { message: 'Requerido' }),
-  nivel_atencion: z.string().min(1, { message: 'Requerido' }),
+  email: z.string().trim().email({ message: 'Correo electrónico inválido' }),
+  password: z.string().min(6, { message: 'La contraseña debe tener mínimo 6 caracteres' }),
+  nombre_completo: z.string().trim().min(3, { message: 'Ingrese su nombre completo (mín. 3 caracteres)' }),
+  celular: z
+    .string()
+    .trim()
+    .regex(/^[0-9+\-\s]{7,15}$/, { message: 'Ingrese un número de celular válido (7 a 15 dígitos)' }),
+  cargo: z.string().trim().min(2, { message: 'Ingrese su cargo' }),
+  establecimiento_salud: z.string().trim().min(2, { message: 'Ingrese el establecimiento de salud' }),
+  red_salud: z.string().trim().min(2, { message: 'Ingrese la red de salud' }),
+  nivel_atencion: z.enum(NIVELES_ATENCION, { message: 'Seleccione un nivel de atención' }),
   sector: z.enum(['Público', 'SSCP', 'Privado'], { message: 'Seleccione un sector' }),
 });
 
@@ -36,30 +40,63 @@ export default function Register() {
   const onSubmit = async (data: RegisterFormValues) => {
     try {
       setIsLoading(true);
-      const { error } = await supabase.auth.signUp({
-        email: data.email,
+      const emailNormalizado = data.email.trim().toLowerCase();
+      const datosPerfil = {
+        nombre_completo: data.nombre_completo.trim(),
+        celular: data.celular.trim(),
+        cargo: data.cargo.trim(),
+        establecimiento_salud: data.establecimiento_salud.trim(),
+        red_salud: data.red_salud.trim(),
+        nivel_atencion: data.nivel_atencion,
+        sector: data.sector,
+      };
+
+      const { data: signUpData, error } = await supabase.auth.signUp({
+        email: emailNormalizado,
         password: data.password,
         options: {
-          data: {
-            nombre_completo: data.nombre_completo,
-            celular: data.celular,
-            cargo: data.cargo,
-            establecimiento_salud: data.establecimiento_salud,
-            red_salud: data.red_salud,
-            nivel_atencion: data.nivel_atencion,
-            sector: data.sector,
-          }
-        }
+          data: datosPerfil,
+        },
       });
 
       if (error) {
-        toast.error(error.message);
+        const msg = error.message || '';
+        if (msg.toLowerCase().includes('already registered')) {
+          toast.error('Este correo electrónico ya está registrado en el sistema.');
+        } else {
+          toast.error(msg);
+        }
         return;
       }
 
-      toast.success('Registro exitoso. Tu perfil ha sido creado correctamente.');
-      navigate('/');
-    } catch (error: any) {
+      // Si Supabase inicia sesión inmediatamente, aseguramos el registro completo en public.usuarios
+      if (signUpData.user && signUpData.session) {
+        const { error: upsertError } = await supabase
+          .from('usuarios')
+          .upsert(
+            {
+              id: signUpData.user.id,
+              email: emailNormalizado,
+              ...datosPerfil,
+              rol: 'EVALUADO',
+              estado: true,
+            },
+            { onConflict: 'id' }
+          );
+
+        if (upsertError) {
+          console.error('Error al sincronizar el perfil en public.usuarios:', upsertError);
+        }
+
+        toast.success('Registro exitoso. Tu perfil ha sido creado correctamente.');
+        navigate('/', { replace: true });
+        return;
+      }
+
+      // Si requiere confirmación de correo antes de iniciar sesión
+      toast.info('Registro creado. Revisa tu correo electrónico para confirmar tu cuenta y luego inicia sesión.');
+      navigate('/login', { replace: true });
+    } catch {
       toast.error('Ocurrió un error inesperado al registrar los datos');
     } finally {
       setIsLoading(false);
@@ -161,7 +198,7 @@ export default function Register() {
               <InputField label="Cargo" id="cargo" type="text" icon={Briefcase} placeholder="Ej. Médico General" registerName="cargo" error={errors.cargo} />
               <InputField label="Establecimiento de Salud" id="establecimiento_salud" type="text" icon={Building} placeholder="Ej. Hospital Obrero" registerName="establecimiento_salud" error={errors.establecimiento_salud} />
               <InputField label="Red de Salud" id="red_salud" type="text" icon={MapPin} placeholder="Ej. Red de Salud Centro" registerName="red_salud" error={errors.red_salud} />
-              <InputField label="Nivel de Atención" id="nivel_atencion" type="text" icon={Activity} placeholder="Ej. Primer Nivel" registerName="nivel_atencion" error={errors.nivel_atencion} />
+              <SelectField label="Nivel de Atención" id="nivel_atencion" icon={Activity} options={[...NIVELES_ATENCION]} registerName="nivel_atencion" error={errors.nivel_atencion} />
             </div>
 
             <div className="pt-6">

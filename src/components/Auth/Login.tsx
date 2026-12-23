@@ -4,11 +4,12 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
+import { esAdministrador, obtenerOInicializarPerfil } from '../../lib/authProfile';
 import { toast } from 'sonner';
 import { Mail, Lock, LogIn } from 'lucide-react';
 
 const loginSchema = z.object({
-  email: z.string().email({ message: 'Correo electrónico inválido' }),
+  email: z.string().trim().email({ message: 'Correo electrónico inválido' }),
   password: z.string().min(6, { message: 'La contraseña debe tener al menos 6 caracteres' }),
 });
 
@@ -29,36 +30,48 @@ export default function Login() {
   const onSubmit = async (data: LoginFormValues) => {
     try {
       setIsLoading(true);
-      const { error } = await supabase.auth.signInWithPassword({
-        email: data.email,
+      const emailNormalizado = data.email.trim().toLowerCase();
+
+      const { data: authData, error } = await supabase.auth.signInWithPassword({
+        email: emailNormalizado,
         password: data.password,
       });
 
       if (error) {
-        toast.error('Credenciales incorrectas o usuario no encontrado');
+        if (error.message?.toLowerCase().includes('email not confirmed')) {
+          toast.error('Debes confirmar tu correo electrónico antes de iniciar sesión.');
+        } else {
+          toast.error('Credenciales incorrectas o usuario no encontrado');
+        }
         return;
       }
 
-      // Obtener el rol del usuario
-      const { data: userData } = await supabase.auth.getUser();
-      if (userData.user) {
-        const { data: profile } = await supabase
-          .from('usuarios')
-          .select('rol')
-          .eq('id', userData.user.id)
-          .single();
+      // Obtener (o inicializar) el perfil completo del usuario desde public.usuarios
+      if (authData.user) {
+        const { perfil, error: perfilError } = await obtenerOInicializarPerfil(authData.user);
+
+        if (perfilError) {
+          toast.error('No se pudo cargar tu perfil: ' + perfilError);
+          return;
+        }
+
+        if (perfil?.estado === false) {
+          await supabase.auth.signOut();
+          toast.error('Tu cuenta se encuentra desactivada. Contacta al administrador.');
+          return;
+        }
 
         toast.success('Bienvenido al sistema SEDES');
 
-        if (profile && profile.rol === 'ADMINISTRADOR') {
-          navigate('/admin');
+        if (esAdministrador(perfil?.rol)) {
+          navigate('/admin', { replace: true });
         } else {
-          navigate('/');
+          navigate('/', { replace: true });
         }
       } else {
-        navigate('/');
+        navigate('/', { replace: true });
       }
-    } catch (error: any) {
+    } catch {
       toast.error('Ocurrió un error inesperado al conectar con el servidor');
     } finally {
       setIsLoading(false);

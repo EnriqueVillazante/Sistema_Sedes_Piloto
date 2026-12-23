@@ -89,6 +89,22 @@ export default function NuevoPlanMejora() {
         throw evalError;
       }
 
+      // Verificar si ya existe un plan de mejora para esta evaluación para evitar duplicados
+      const { data: planExistente, error: planCheckError } = await supabase
+        .from('planes_mejora')
+        .select('id')
+        .eq('evaluacion_id', data.id)
+        .limit(1);
+
+      if (planCheckError) {
+        throw planCheckError;
+      }
+
+      if (planExistente && planExistente.length > 0) {
+        setError('Ya existe un Plan de Mejora registrado para tu última evaluación.');
+        return;
+      }
+
       setEvaluacionId(data.id);
       setEvalMetaData({
         establecimiento_salud: data.establecimiento_salud,
@@ -171,7 +187,7 @@ export default function NuevoPlanMejora() {
         responsable_1_cargo: item.responsable_1_cargo?.trim() || 'Director Técnico del Establecimiento',
         responsable_2_nombre: item.responsable_2_nombre?.trim() || null,
         responsable_2_cargo: item.responsable_2_nombre?.trim() ? (item.responsable_2_cargo?.trim() || 'Responsable de Vigilancia Epidemiológica') : null,
-        plazo_dias: Number(item.plazo_dias),
+        plazo_dias: Math.max(1, Math.round(Number(item.plazo_dias))),
         recursos_necesarios: item.recursos_necesarios,
         estado: 'PENDIENTE',
         evidencia_archivo_ruta: null

@@ -11,6 +11,7 @@ import { Link } from 'react-router-dom';
 import { formatDate } from '../../utils/dateUtils';
 import { exportPlanesMejoraToExcel } from '../../utils/excelPlanMejoraGenerator';
 import { formatPdfPreviewUrl, formatPdfDownloadUrl, type BoletinEpidemiologico } from '../Dashboard/Dashboard';
+import AdminUsuarios from './AdminUsuarios';
 
 export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
@@ -18,7 +19,7 @@ export default function AdminDashboard() {
   const [searchTerm, setSearchTerm] = useState('');
 
   // Navigation State
-  const [activeTab, setActiveTab] = useState<'evaluaciones' | 'notificaciones' | 'planes' | 'boletines'>('evaluaciones');
+  const [activeTab, setActiveTab] = useState<'evaluaciones' | 'notificaciones' | 'planes' | 'boletines' | 'usuarios'>('evaluaciones');
 
   // States
   const [notifTitulo, setNotifTitulo] = useState('');
@@ -86,17 +87,23 @@ export default function AdminDashboard() {
           .select('*')
           .order('created_at', { ascending: false });
 
-        if (!notifsError && notifs) {
+        if (notifsError) {
+          console.error('Error al cargar notificaciones:', notifsError);
+          toast.error('Error al cargar notificaciones: ' + notifsError.message);
+        } else if (notifs) {
           setHistorialNotificaciones(notifs);
         }
 
-        // Fetch Planes de Mejora sin depender del foreign key
+        // Fetch Planes de Mejora usando el nombre real de la columna creado_en
         const { data: planes, error: planesError } = await supabase
           .from('planes_mejora')
           .select('*')
-          .order('id', { ascending: false }); // Usamos id en lugar de created_at por si no existe
+          .order('creado_en', { ascending: false });
 
-        if (!planesError && planes && evals) {
+        if (planesError) {
+          console.error('Error al cargar planes de mejora:', planesError);
+          toast.error('Error al cargar planes de mejora: ' + planesError.message);
+        } else if (planes && evals) {
           // Agrupar por evaluacion_id localmente para la vista
           const grouped = planes.reduce((acc: any, curr: any) => {
             const evId = curr.evaluacion_id;
@@ -109,7 +116,7 @@ export default function AdminDashboard() {
                 evaluacion_id: evId,
                 establecimiento: evaluacionRelacionada?.establecimiento_salud || 'Desconocido',
                 red: evaluacionRelacionada?.red_salud || 'Desconocido',
-                fecha_creacion: evaluacionRelacionada?.fecha_evaluacion || curr.created_at || new Date().toISOString(),
+                fecha_creacion: evaluacionRelacionada?.fecha_evaluacion || curr.creado_en || new Date().toISOString(),
                 items: []
               };
             }
@@ -345,6 +352,13 @@ export default function AdminDashboard() {
             <Newspaper className="h-5 w-5" />
           </button>
           <button
+            onClick={() => setActiveTab('usuarios')}
+            className={`p-2.5 rounded-xl transition-colors ${activeTab === 'usuarios' ? 'bg-amber-500 text-slate-900' : 'bg-slate-800 text-slate-400 hover:text-white'}`}
+            title="Gestión de Usuarios y Contraseñas"
+          >
+            <Users className="h-5 w-5" />
+          </button>
+          <button
             onClick={handleSignOut}
             className="p-2.5 rounded-xl bg-slate-800 text-slate-400 hover:bg-red-500/20 hover:text-red-400 transition-colors"
           >
@@ -415,6 +429,17 @@ export default function AdminDashboard() {
           >
             <Newspaper className={`h-5 w-5 mr-3 transition-transform ${activeTab === 'boletines' ? 'text-slate-900' : 'text-slate-500 group-hover:scale-110'}`} />
             Boletines Epidemiológicos
+          </button>
+
+          <button
+            onClick={() => setActiveTab('usuarios')}
+            className={`w-full flex items-center px-4 py-3.5 rounded-xl transition-all duration-300 font-bold text-sm group ${activeTab === 'usuarios'
+              ? 'bg-amber-500 text-slate-900 shadow-[0_0_20px_rgba(245,158,11,0.2)] scale-[1.02]'
+              : 'text-slate-400 hover:bg-slate-800/50 hover:text-white border border-transparent hover:border-slate-700/50'
+              }`}
+          >
+            <Users className={`h-5 w-5 mr-3 transition-transform ${activeTab === 'usuarios' ? 'text-slate-900' : 'text-slate-500 group-hover:scale-110'}`} />
+            Gestión de Usuarios
           </button>
         </nav>
 
@@ -1338,6 +1363,13 @@ export default function AdminDashboard() {
                 )}
               </div>
             </div>
+          )}
+
+          {/* =========================================
+              TAB: GESTIÓN DE USUARIOS
+          ============================================= */}
+          {activeTab === 'usuarios' && (
+            <AdminUsuarios />
           )}
 
         </div>

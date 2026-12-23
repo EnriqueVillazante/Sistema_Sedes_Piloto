@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, Save, CheckCircle, FileText, Download } from 'lu
 import { generatePDF } from '../../utils/pdfGenerator';
 import { toast } from 'sonner';
 import { supabase } from '../../lib/supabase';
+import { esAdministrador, obtenerOInicializarPerfil, type PerfilUsuario } from '../../lib/authProfile';
 import { calculateScores } from '../../utils/scoring';
 
 import StepProgressBar from './StepProgressBar';
@@ -19,9 +20,14 @@ export default function EvaluacionForm() {
   const [submittedEvalData, setSubmittedEvalData] = useState<any>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
-  const [profile, setProfile] = useState<any>(null);
+  const [profile, setProfile] = useState<PerfilUsuario | null>(null);
   const { id } = useParams<{ id: string }>();
+  const [currentEvalId, setCurrentEvalId] = useState<string | null>(id ?? null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    setCurrentEvalId(id ?? null);
+  }, [id]);
 
   const goBack = () => {
     if (profile?.rol === 'ADMINISTRADOR') {
@@ -55,17 +61,20 @@ export default function EvaluacionForm() {
       const { data: { user } } = await supabase.auth.getUser();
       if (user) {
         setUserId(user.id);
-        const { data } = await supabase.from('usuarios').select('*').eq('id', user.id).single();
-        if (data) setProfile(data);
+        const { perfil, error: perfilError } = await obtenerOInicializarPerfil(user);
+        if (perfilError) {
+          toast.error('No se pudo cargar tu perfil: ' + perfilError);
+        }
+        if (perfil) setProfile(perfil);
 
-        // Security check: Only one evaluation per user
-        if (!id) {
+        // Restricción de una sola evaluación por establecimiento (excepto administradores)
+        if (!id && !esAdministrador(perfil?.rol)) {
           const { data: existing } = await supabase
             .from('evaluaciones')
             .select('id')
             .eq('usuario_id', user.id)
             .limit(1);
-            
+
           if (existing && existing.length > 0) {
             toast.error('Límite alcanzado: Ya has registrado una evaluación para este establecimiento.');
             navigate('/');
@@ -145,14 +154,25 @@ export default function EvaluacionForm() {
       };
 
       let error;
-      if (id) {
+      if (currentEvalId) {
         // Actualizar borrador existente
-        const { error: updateError } = await supabase.from('evaluaciones').update(evalDataToSave).eq('id', id);
+        const { error: updateError } = await supabase
+          .from('evaluaciones')
+          .update(evalDataToSave)
+          .eq('id', currentEvalId);
         error = updateError;
       } else {
-        // Crear nuevo borrador
-        const { error: insertError } = await supabase.from('evaluaciones').insert(evalDataToSave);
+        // Crear nuevo borrador y recordar su ID para evitar duplicados al volver a guardar
+        const { data: inserted, error: insertError } = await supabase
+          .from('evaluaciones')
+          .insert(evalDataToSave)
+          .select('id')
+          .single();
         error = insertError;
+        if (!insertError && inserted?.id) {
+          setCurrentEvalId(inserted.id);
+          navigate(`/evaluacion/editar/${inserted.id}`, { replace: true });
+        }
       }
 
       if (error) throw error;
@@ -167,6 +187,14 @@ export default function EvaluacionForm() {
       toast.error('Error cargando perfil del usuario.');
       return;
     }
+
+    // Validar todas las preguntas obligatorias de las secciones 1, 2 y 3 antes de finalizar
+    const isValid = await trigger();
+    if (!isValid) {
+      toast.error('Complete todas las preguntas obligatorias de las secciones 1, 2 y 3 antes de finalizar.');
+      return;
+    }
+
     const data = getValues();
     setIsSubmitting(true);
     try {
@@ -187,8 +215,8 @@ export default function EvaluacionForm() {
       let finalData;
       let reqError;
 
-      if (id) {
-        const { data, error } = await supabase.from('evaluaciones').update(evalDataToSave).eq('id', id).select('*, usuarios(*)').single();
+      if (currentEvalId) {
+        const { data, error } = await supabase.from('evaluaciones').update(evalDataToSave).eq('id', currentEvalId).select('*, usuarios(*)').single();
         finalData = data;
         reqError = error;
       } else {
